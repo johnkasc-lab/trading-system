@@ -1,0 +1,47 @@
+name: Market Opportunity Scanner
+
+# Runs automatically every 15 minutes, every weekday. The script itself
+# checks whether US or Indian markets are actually open and exits instantly
+# (no wasted runs) if both are closed. GitHub Actions is free for public
+# repos and has a generous free tier for private repos - this gives you
+# real 24/7-unattended operation with zero server to maintain, zero cost,
+# and zero risk of "my laptop went to sleep" style failures.
+on:
+  schedule:
+    # Every 15 min, Mon-Fri, all day (covers both US 9:30-16:00 ET and
+    # India 9:15-15:30 IST regardless of your local timezone / DST changes -
+    # the market_status() check in config.py handles that correctly)
+    - cron: "*/15 * * * 1-5"
+  workflow_dispatch: {}   # lets you also trigger a manual scan on demand
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run market scan
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python agent/market_agent.py
+
+      - name: Commit report to repo (audit trail)
+        run: |
+          git config user.name "market-agent-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add agent/reports/ data_cache/ || true
+          git diff --quiet && git diff --staged --quiet || git commit -m "Automated scan report"
+          git push || true
